@@ -23,6 +23,7 @@ local CHECK_INTERVAL = 0.25
 --
 -- STATES[nombre] = {
 --     name, pattern, signature, track,
+--     chain_start_qn, -- donde empezo la cadena actual de bloques
 --     next_qn,        -- donde empezara el proximo bloque a crear
 --     last_item,      -- ultimo bloque creado (el que va por delante)
 --     last_start_qn,  -- donde empieza ese ultimo bloque
@@ -49,6 +50,7 @@ local function compileSource(code)
     local lineNum = 0
 
     for line in code:gmatch("[^\r\n]+") do
+        lineNum = lineNum + 1
         local ast = Command_Parser.parse_cmd(line)
 
         if not ast then
@@ -102,15 +104,11 @@ end
 -- para recrearlo con el codigo nuevo.
 local function discardPending(state)
 
-    if not timeline.isPlaying() then
-        return
-    end
-
     if not timeline.isItemValid(state.last_item) then
         return
     end
 
-    if state.last_start_qn > timeline.getPlayPositionQN() then
+    if state.last_start_qn and state.last_start_qn > timeline.getPlayPositionQN() then
 
         timeline.deleteItem(state.last_item)
 
@@ -183,14 +181,27 @@ end
 
 local function loop()
 
-
     local playing = timeline.isPlaying()
 
-    -- Al dar a Play cada cadena se recalcula desde donde esta el cursor.
+    -- Al dar a Play: si pausamos y reanudamos dentro del tramo ya generado,
+    -- conservamos next_qn para continuar justo al final del ultimo bloque
+    -- sin desfasar la rejilla ni dejar huecos. Solo reiniciamos si el cursor
+    -- se movio fuera de ese rango o si se borraron los items a mano.
     if playing and not wasPlaying then
 
+        local posQN = timeline.getPlayPositionQN()
+
         for _, state in ipairs(STATE_LIST) do
-            state.next_qn = nil
+            local itemDeleted = state.last_item ~= nil and not timeline.isItemValid(state.last_item)
+
+            if state.next_qn == nil
+               or state.chain_start_qn == nil
+               or itemDeleted
+               or posQN < state.chain_start_qn - 0.001
+               or posQN > state.next_qn + 0.001 then
+                state.chain_start_qn = posQN
+                state.next_qn        = posQN
+            end
         end
 
     end
@@ -205,16 +216,17 @@ local function loop()
 
             local length = state.pattern.totalBeats
 
-            -- Primer bloque: el que contiene la posicion actual.
+            -- Primer bloque (p. ej. si se evalua un patron estando ya en Play).
             if state.next_qn == nil then
-                state.next_qn = posQN
+                state.chain_start_qn = posQN
+                state.next_qn        = posQN
             end
 
-            -- Si el cursor salto hacia delante que no haya huecos
-            if state.next_qn < posQN - length then
-                state.next_qn = posQN
+            -- Si el cursor salto hacia delante manualmente en mitad de la reproduccion.
+            if state.next_qn < posQN then
+                state.chain_start_qn = posQN
+                state.next_qn        = posQN
             end
-
 
             -- Cada pista mantiene un bloque por delante del cursor.
             while posQN + length > state.next_qn do
@@ -240,7 +252,6 @@ local function loop()
     if windowOpen then
         reaper.defer(loop)
     end
-
 
 end
 
