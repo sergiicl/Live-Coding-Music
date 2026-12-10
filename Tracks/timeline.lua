@@ -5,6 +5,7 @@
 -- No sabe nada de lenguajes, ni de cuando hay que escribir:
 -- eso lo decide live.lua.
 
+local Synths = require("Tracks.Synths")
 local Timeline = {}
 
 local VELOCITY = 100
@@ -171,6 +172,10 @@ function Timeline.deleteItem(item)
     reaper.DeleteTrackMediaItem(reaper.GetMediaItemTrack(item), item)
     reaper.UpdateArrange()
 
+end
+
+function Timeline.setSynth(track, synthName)
+    return Synths.applyToTrack(track, synthName)
 end
 
 return Timeline

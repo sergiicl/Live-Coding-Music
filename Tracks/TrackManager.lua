@@ -1,6 +1,7 @@
 -- Parsea el AST: identifica si es una nota, rest etc
 
 local Music = require("Tracks.Music")
+local Synths = require("Tracks.Synths")
 
 local TrackManager = { tracks = {} }
 
@@ -12,6 +13,15 @@ function TrackManager.parse_ast(ast)
     for _, d in ipairs(dur) do
         if d <= 0 or (d % 0.25) ~= 0 then
             error("Duracion no valida (" .. d .. "): debe ser un multiplo positivo de 0.25 (ej. 0.25, 0.5, 0.75, 1, 2)")
+        end
+    end
+
+    -- VALIDACIÓN SEMÁNTICA: el synth debe existir en la plantilla
+    local synth = ast.attributes["synth"]
+    if synth then
+        synth = string.lower(synth)
+        if not Synths.exists(synth) then
+            error("Instrumento no reconocido: '" .. synth .. "'. Disponibles: " .. Synths.listNames())
         end
     end
 
@@ -47,7 +57,7 @@ function TrackManager.parse_ast(ast)
         currentBeat = currentBeat + eventDur
     end
 
-    return { name = ast.name, events = events, totalBeats = currentBeat }
+    return { name = ast.name, events = events, totalBeats = currentBeat, synth = synth }
 end
 
 return TrackManager

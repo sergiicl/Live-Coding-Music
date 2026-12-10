@@ -35,6 +35,7 @@ local dur_kw = token(P("dur"))
 local key_kw = token(P("key"))
 local mode_kw = token(P("mode"))
 local scale_kw = token(P("scale"))
+local synth_kw = token(P("synth"))
 
 -- Sufijos válidos para grados romanos
 local cualidad_romano =
@@ -86,12 +87,15 @@ local p_nota =
         (digito + P("-1")) ^ -1
 )
 local p_escala = C((letra + digito) ^ 1 * (S(" _") ^ 1 * (letra + digito) ^ 1) ^ 0)
+local p_synth = (C(letra * (letra + digito + S("_-")) ^ 0) +
+                C(letra * (letra + digito + S("_-")) ^ 0))
 
 local ent = token(C(p_ent) / tonumber)
 local float = token(C(p_float) / tonumber)
 local nombre = token(p_nombre)
 local nota = token(p_nota)
 local escala = token(p_escala)
+local synth_arg = token(p_synth)
 
 ---------------------------------------
 --------- ANALISIS SINTACTICO ---------
@@ -118,11 +122,13 @@ local G =
         LISTA_NOTAS = Ct(nota * (coma * nota) ^ 0),
         -- ATRIBUTOS → ϵ | LISTA_ATTR
         ATRIBUTOS = Ct(V("ATTR") ^ 0),
-        -- ATTR → admite .dur(...), .key(c4), .mode(minor) y .scale(Dorian)
+        -- ATTR → admite .dur(...), .key(c4), .mode(minor), .scale(Dorian) y .synth("bass")
         ATTR = punto *
-            ((dur_kw * par_a * Cg(V("LISTA_NUM"), "dur") * par_c) + (key_kw * par_a * Cg(nota, "key") * par_c) +
+            ((dur_kw * par_a * Cg(V("LISTA_NUM"), "dur") * par_c) +
+                (key_kw * par_a * Cg(nota, "key") * par_c) +
                 (mode_kw * par_a * Cg(modo, "mode") * par_c) +
-                (scale_kw * par_a * Cg(escala, "scale") * par_c)),
+                (scale_kw * par_a * Cg(escala, "scale") * par_c) +
+                (synth_kw * par_a * Cg(synth_arg, "synth") * par_c)),
         -- LISTA_NUM → ent | float | ent, LISTA_NUM | float, LISTA_NUM
         LISTA_NUM = Ct((float + ent) * (coma * (float + ent)) ^ 0)
     }

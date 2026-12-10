@@ -18,11 +18,8 @@ local CHECK_INTERVAL = 0.25
 -- ESTADO
 -- ==========================================================
 --
--- Cada patron (p1, p2...) tiene su propia pista y su propia cadena de
--- bloques, con la duracion de su patron (totalBeats).
---
 -- STATES[nombre] = {
---     name, pattern, signature, track,
+--     name, pattern, signature, track, synth,
 --     chain_start_qn, -- donde empezo la cadena actual de bloques
 --     next_qn,        -- donde empezara el proximo bloque a crear
 --     last_item,      -- ultimo bloque creado (el que va por delante)
@@ -30,7 +27,7 @@ local CHECK_INTERVAL = 0.25
 -- }
 
 local STATES     = {}
-local STATE_LIST = {}   -- mismo contenido, en orden, para recorrerlo
+local STATE_LIST = {}
 
 local sourceFile        = nil
 local lastContentRead   = nil
@@ -45,7 +42,6 @@ local wasPlaying        = false
 
 local function compileSource(code)
 
-    -- compilacion musical.
     local compiled = {}
     local lineNum = 0
 
@@ -96,12 +92,24 @@ end
 
 
 -- ==========================================================
--- RECARGA EN CALIENTE
+-- RECARGA EN CALIENTE Y SYNTHS
 -- ==========================================================
 
--- El bloque que va por delante se escribio con el codigo viejo. Si
--- todavia no ha empezado a sonar, se borra y la cadena vuelve a ese punto
--- para recrearlo con el codigo nuevo.
+local function syncSynth(state)
+    local desired = state.pattern and state.pattern.synth
+    if not desired then
+        state.synth = nil
+        return
+    end
+
+    local track = timeline.getTrack(state.name, state.track)
+    if track ~= state.track or state.synth ~= desired then
+        state.track = track
+        timeline.setSynth(state.track, desired)
+        state.synth = desired
+    end
+end
+
 local function discardPending(state)
 
     if not timeline.isItemValid(state.last_item) then
@@ -137,7 +145,10 @@ local function applyCompiled(compiled)
 
         state.pattern = pattern
 
-        -- Solo se toca la pista de un patron si su contenido cambio.
+        -- Aplica o cambia el instrumento inmediatamente en la pista
+        syncSynth(state)
+
+        -- Solo se toca la pista de un patron si su contenido MIDI cambio.
         local newSignature = signature(pattern)
 
         if state.signature ~= newSignature then
@@ -164,7 +175,6 @@ end
 
 local gui = require("GUI.Gui")
 
--- Se ejecuta solo cuando pulsas "Evaluar" o Ctrl+Enter en la GUI
 local function evaluateFromGUI(code)
     local ok, result = pcall(compileSource, code)
     if not ok then
@@ -183,10 +193,6 @@ local function loop()
 
     local playing = timeline.isPlaying()
 
-    -- Al dar a Play: si pausamos y reanudamos dentro del tramo ya generado,
-    -- conservamos next_qn para continuar justo al final del ultimo bloque
-    -- sin desfasar la rejilla ni dejar huecos. Solo reiniciamos si el cursor
-    -- se movio fuera de ese rango o si se borraron los items a mano.
     if playing and not wasPlaying then
 
         local posQN = timeline.getPlayPositionQN()
@@ -216,22 +222,20 @@ local function loop()
 
             local length = state.pattern.totalBeats
 
-            -- Primer bloque (p. ej. si se evalua un patron estando ya en Play).
             if state.next_qn == nil then
                 state.chain_start_qn = posQN
                 state.next_qn        = posQN
             end
 
-            -- Si el cursor salto hacia delante manualmente en mitad de la reproduccion.
             if state.next_qn < posQN then
                 state.chain_start_qn = posQN
                 state.next_qn        = posQN
             end
 
-            -- Cada pista mantiene un bloque por delante del cursor.
             while posQN + length > state.next_qn do
 
                 state.track = timeline.getTrack(state.name, state.track)
+                syncSynth(state)
 
                 local item = timeline.createBlock(state.track, state.pattern, state.next_qn)
 
