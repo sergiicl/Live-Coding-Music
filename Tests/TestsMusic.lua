@@ -4,7 +4,7 @@ package.path = "./?.lua;./Tracks/?.lua;./Libs/?.lua;" .. package.path
 local lu = require("Libs.luaunit")
 local Music = require("Tracks.Music")
 
-TestsMusic = {}
+TestsMusic  = {}
 
 -- 1. Notas naturales y octava por defecto (4)
 function TestsMusic:testNotasNaturalesYOctavaPorDefecto()

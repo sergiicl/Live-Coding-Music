@@ -45,6 +45,10 @@ local function compileSource(code)
     local compiled = {}
     local lineNum = 0
 
+    if code:match("^%s*$") then
+        return compiled
+    end
+
     for line in code:gmatch("[^\r\n]+") do
         lineNum = lineNum + 1
         local ast = Command_Parser.parse_cmd(line)
@@ -273,5 +277,9 @@ function Live.start(path)
     loop()
 
 end
+
+-- Para los tests de integración
+Live.evaluateFromGUI = evaluateFromGUI
+Live.loop = loop
 
 return Live

@@ -4,4 +4,8 @@ p2 = N(c3, -, -, -, g3, -, -, -).dur(1)
 
 p3 = N([c4, e4, g3, c5], -, [c4, e4, g4], -).dur(0.25)
 
-p4 = N(I, V, vi, IV).dur(2, 2, 2, 2).scale(Lydian)
+p4 = N(I, V, vi, IV).dur(2, 2, 2, 2) 
+
+bajo = N(c2, c2, g2, bb2).dur(0.5).synth(bass)
+armonia = P(i7, iv7, V7, i7).dur(2).key(c4).scale(Harmonic Minor).synth(pad)
+punteo = N(g5, eb5, -, [c5, g5]).dur(0.5, 0.5, 1, 2).synth(lead)
