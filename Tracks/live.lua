@@ -55,9 +55,7 @@ local function compileSource(code)
 
         if not ast then
             error("Error de sintaxis en la linea " .. lineNum .. ": " .. line)
-        else
-            reaper.ShowConsoleMsg("El comando " .. line .. " ha sido correctamente parseado\n")
-        end
+            end
 
         local pattern = TrackManager.parse_ast(ast)
 
@@ -136,17 +134,13 @@ local function applyCompiled(compiled)
     local seen = {}
 
     for _, pattern in ipairs(compiled) do
-
         seen[pattern.name] = true
-
         local state = STATES[pattern.name]
-
         if not state then
             state = { name = pattern.name }
             STATES[pattern.name] = state
             table.insert(STATE_LIST, state)
         end
-
         state.pattern = pattern
 
         -- Aplica o cambia el instrumento inmediatamente en la pista
@@ -159,22 +153,17 @@ local function applyCompiled(compiled)
             state.signature = newSignature
             discardPending(state)
         end
-
     end
 
     -- Patrones que ya no estan en el archivo: se dejan de generar.
     for i = #STATE_LIST, 1, -1 do
-
         local state = STATE_LIST[i]
-
         if not seen[state.name] then
             discardPending(state)
             STATES[state.name] = nil
             table.remove(STATE_LIST, i)
         end
-
     end
-
 end
 
 local gui = require("GUI.Gui")
@@ -188,6 +177,45 @@ local function evaluateFromGUI(code)
     return true
 end
 
+-- ==========================================================
+-- COMPAS Y BPM
+-- ==========================================================
+
+local function setProjectTimeSig(num, denom)
+    reaper.Undo_BeginBlock()
+    -- Mirar si existe marcador para crearlo o actualizarlo
+    local idx = reaper.FindTempoTimeSigMarker(0, 0)
+    if idx >= 0 then
+        local _, timepos, measurepos, beatpos, bpm, _, _, linear =
+            reaper.GetTempoTimeSigMarker(0, idx)
+        reaper.SetTempoTimeSigMarker(0, idx, timepos, measurepos, beatpos, bpm, num, denom, linear)
+    else
+        local bpm = reaper.Master_GetTempo()
+        reaper.SetTempoTimeSigMarker(0, -1, 0, -1, -1, bpm, num, denom, false)
+    end
+
+    reaper.UpdateTimeline()
+    reaper.UpdateArrange()
+    reaper.Undo_EndBlock("Cambiar compas", -1)
+end
+
+local function setProjectBpm(newBpm)
+    reaper.Undo_BeginBlock()
+    -- Mirar si existe marcador para crearlo u actualizarlo
+    local idx = reaper.FindTempoTimeSigMarker(0, 0)
+    if idx >= 0 then
+        local _, timepos, measurepos, beatpos, _, num, denom, linear =
+            reaper.GetTempoTimeSigMarker(0, idx)
+        reaper.SetTempoTimeSigMarker(0, idx, timepos, measurepos, beatpos, newBpm, num, denom, linear)
+    else
+        reaper.SetCurrentBPM(0, newBpm, false)
+    end
+
+    reaper.UpdateTimeline()
+    reaper.UpdateArrange()
+    reaper.Undo_EndBlock("Cambiar BPM", -1)
+end
+
 
 -- ==========================================================
 -- BUCLE PRINCIPAL
@@ -198,12 +226,9 @@ local function loop()
     local playing = timeline.isPlaying()
 
     if playing and not wasPlaying then
-
         local posQN = timeline.getPlayPositionQN()
-
         for _, state in ipairs(STATE_LIST) do
             local itemDeleted = state.last_item ~= nil and not timeline.isItemValid(state.last_item)
-
             if state.next_qn == nil
                or state.chain_start_qn == nil
                or itemDeleted
@@ -213,7 +238,6 @@ local function loop()
                 state.next_qn        = posQN
             end
         end
-
     end
 
     wasPlaying = playing
@@ -256,7 +280,9 @@ local function loop()
 
     end
 
-    local windowOpen = gui.draw(evaluateFromGUI)
+    local num, denom = reaper.TimeMap_GetTimeSigAtTime(0, 0)
+    local bpm        = reaper.Master_GetTempo()
+    local windowOpen = gui.draw(evaluateFromGUI, num, denom, bpm, setProjectTimeSig, setProjectBpm)
     if windowOpen then
         reaper.defer(loop)
     end
@@ -272,8 +298,6 @@ function Live.start(path)
 
     sourceFile = path
 
-    reaper.ShowConsoleMsg("=== LIVE CODING LISTO: edita el archivo y dale a Play ===\n")
-
     loop()
 
 end
@@ -281,5 +305,7 @@ end
 -- Para los tests de integración
 Live.evaluateFromGUI = evaluateFromGUI
 Live.loop = loop
+Live.setProjectTimeSig = setProjectTimeSig
+Live.setProjectBpm = setProjectBpm
 
 return Live
