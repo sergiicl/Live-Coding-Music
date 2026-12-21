@@ -14,7 +14,10 @@ package.loaded["GUI.Gui"] = {
 local function resetReaperMock()
     reaper = {
         _tracks = {},
+        _markers = {},
         _bpm = 120,
+        _timeSigNum = 4,
+        _timeSigDenom = 4,
         _ppq = 960,
         _playState = 1,   -- 1 = Playing, 0 = Stopped
         _playPos = 0.0,   -- Segundos
@@ -31,6 +34,54 @@ local function resetReaperMock()
 
     function reaper.GetPlayPosition()
         return reaper._playPos
+    end
+
+    function reaper.TimeMap_GetTimeSigAtTime(_, _)
+        return reaper._timeSigNum, reaper._timeSigDenom
+    end
+
+    function reaper.Master_GetTempo()
+        return reaper._bpm
+    end
+
+    function reaper.FindTempoTimeSigMarker(_, timepos)
+        for i, marker in ipairs(reaper._markers) do
+            if marker.timepos == timepos then return i - 1 end
+        end
+        return -1
+    end
+
+    function reaper.GetTempoTimeSigMarker(_, idx)
+        local marker = reaper._markers[idx + 1]
+        if not marker then return false end
+        return true, marker.timepos, marker.measurepos, marker.beatpos,
+            marker.bpm, marker.num, marker.denom, marker.linear
+    end
+
+    function reaper.SetTempoTimeSigMarker(_, idx, timepos, measurepos, beatpos, bpm, num, denom, linear)
+        local marker = {
+            timepos = timepos,
+            measurepos = measurepos,
+            beatpos = beatpos,
+            bpm = bpm,
+            num = num,
+            denom = denom,
+            linear = linear
+        }
+        if idx < 0 then
+            table.insert(reaper._markers, marker)
+        else
+            reaper._markers[idx + 1] = marker
+        end
+        reaper._bpm = bpm
+        reaper._timeSigNum = num
+        reaper._timeSigDenom = denom
+        return true
+    end
+
+    function reaper.SetCurrentBPM(_, bpm, _)
+        reaper._bpm = bpm
+        return true
     end
 
     -- Conversión tiempo 
@@ -57,6 +108,7 @@ local function resetReaperMock()
 
     function reaper.Undo_BeginBlock() end
     function reaper.Undo_EndBlock() end
+    function reaper.UpdateTimeline() end
     function reaper.UpdateArrange() end
     function reaper.UpdateItemInProject(_) end
     function reaper.ShowConsoleMsg(_) end
@@ -307,6 +359,72 @@ function TestsLive:testInactividadCuandoTransporteDetenido()
     -- La pista puede crearse, pero no debe insertarse ningún ítem MIDI mientras está parado
     local tr = Timeline.getTrack("p1")
     lu.assertEquals(reaper.CountTrackMediaItems(tr), 0)
+end
+
+-- 11. Cambiar compás cambiando el denominador sin marcador previo (ej. 4/4 -> 7/8)
+function TestsLive:testCambiarCompasSinMarcadorPrevio()
+    reaper._bpm = 135
+    Live.setProjectTimeSig(7, 8)
+
+    lu.assertEquals(#reaper._markers, 1)
+    lu.assertEquals(reaper._markers[1].num, 7)
+    lu.assertEquals(reaper._markers[1].denom, 8)
+    lu.assertEquals(reaper._markers[1].bpm, 135)
+    lu.assertEquals(reaper._markers[1].timepos, 0)
+end
+
+-- 12. Cambiar compás con marcador existente actualiza sin duplicar ni perder BPM/flags
+function TestsLive:testCambiarCompasConservaBpmYFlags()
+    reaper._markers = {
+        { timepos = 0, measurepos = 0, beatpos = 0, bpm = 140, num = 4, denom = 4, linear = true }
+    }
+    Live.setProjectTimeSig(3, 4)
+
+    lu.assertEquals(#reaper._markers, 1)
+    lu.assertEquals(reaper._markers[1].num, 3)
+    lu.assertEquals(reaper._markers[1].denom, 4)
+    lu.assertEquals(reaper._markers[1].bpm, 140)
+    lu.assertTrue(reaper._markers[1].linear)
+end
+
+-- 13. Cambiar BPM sin marcador previo modifica el tempo sin crear marcador
+function TestsLive:testCambiarBpmSinMarcadorPrevio()
+    Live.setProjectBpm(95.5)
+
+    lu.assertEquals(reaper._bpm, 95.5)
+    lu.assertEquals(#reaper._markers, 0)
+end
+
+-- 14. Cambiar BPM con marcador existente conserva el compás
+function TestsLive:testCambiarBpmConservaCompasExistente()
+    reaper._markers = {
+        { timepos = 0, measurepos = 0, beatpos = 0, bpm = 120, num = 7, denom = 8, linear = false }
+    }
+    Live.setProjectBpm(150)
+
+    lu.assertEquals(#reaper._markers, 1)
+    lu.assertEquals(reaper._markers[1].bpm, 150)
+    lu.assertEquals(reaper._markers[1].num, 7)
+    lu.assertEquals(reaper._markers[1].denom, 8)
+end
+
+-- 15. Sincronización bidireccional: loop pasa el compás y BPM reales a la GUI
+function TestsLive:testLoopSincronizaCompasYBpmConGui()
+    local captured = {}
+    local guiMock = package.loaded["GUI.Gui"]
+    local origDraw = guiMock.draw
+    guiMock.draw = function(_, num, denom, bpm)
+        captured.num, captured.denom, captured.bpm = num, denom, bpm
+        return false
+    end
+
+    reaper._timeSigNum, reaper._timeSigDenom, reaper._bpm = 5, 8, 132
+    Live.loop()
+    guiMock.draw = origDraw
+
+    lu.assertEquals(captured.num, 5)
+    lu.assertEquals(captured.denom, 8)
+    lu.assertEquals(captured.bpm, 132)
 end
 
 os.exit(lu.LuaUnit.run())
